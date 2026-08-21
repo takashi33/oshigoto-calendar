@@ -804,6 +804,20 @@ textarea{min-height:104px;resize:vertical}
       <span id="set-backup"></span>
     </p>
 
+    <h4>数秘電卓の手帳に予定を出す</h4>
+    <p class="hint" style="margin-top:4px">
+      数秘電卓の手帳に、ここの予定を並べられます。<strong>手帳では読むだけで、直すのはいつもここです。</strong>
+    </p>
+    <div class="setrow">
+      <button id="set-send">📤 数秘電卓に送る</button>
+    </div>
+    <p class="hint">
+      押すと<strong>送り先を選ぶ画面</strong>が出るので、<strong>「数秘電卓」で開いてください</strong>（ファイルに保存してから、
+      数秘電卓の🔧で選んでも構いません）。<br>
+      <strong>送るのは、押したその時点の予定です。</strong>このあとここで予定を足したり直したりしても手帳には伝わらないので、
+      <strong>変えたらもう一度押してください。</strong>推しの写真や、どの推しかの名前は送りません。
+    </p>
+
     <h4>このアプリについて</h4>
     <p class="hint" style="margin-top:4px">
       推しごとカレンダー <span id="set-ver"></span><br>
@@ -849,7 +863,7 @@ textarea{min-height:104px;resize:vertical}
    ・外部サイトからの自動取得は行わない（理由は knowledge/external-data-fetch.md）
    ========================================================= */
 
-const APP_VERSION = '4.7.0';
+const APP_VERSION = '4.8.0';
 const STORE_KEY = 'oshi-cal-v1';
 const PALETTE = ['#ff7aa8','#7ec8e3','#ffc25c','#9ad6a3','#c39aeb','#ff9f7a','#6fd0c4','#e88fb8'];
 const TYPES = [
@@ -2308,6 +2322,38 @@ async function doBackup(){
   return true;
 }
 document.getElementById('set-export').onclick = doBackup;
+
+/* ---- 数秘電卓の手帳へ予定を渡す ----
+   ホーム画面にアイコンを2つ置いていると、同じ住所にあっても互いの保存場所は見えない。
+   そこで、控えと同じ「共有シートで外へ運ぶ」やり方で、押した時点の予定を手渡す。
+   ⚠️ 送るのは予定と「今は隠す」の指定だけ。推しの名前・写真は渡さない（手帳では使わないし、
+      写真はそのままだと数百KBになる）。向こうは読むだけで、直すのは常にこちら。 */
+async function sendToNumerology(){
+  if(!state.events.length){
+    alert('まだ予定がありません。\n\n予定を入れてから、もう一度押してください。');
+    return;
+  }
+  const json = JSON.stringify(
+    {app:'oshi-cal-plans', version:APP_VERSION, exportedAt:new Date().toISOString(),
+     events:state.events, hidden:state.hidden}, null, 2);
+  const name = `推しごとカレンダー-予定-${TODAY}.json`;
+  let viaShare = false;
+  try{
+    const file = new File([json], name, {type:'application/json'});
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:'数秘電卓に送る予定'});
+      viaShare = true;
+    }
+  }catch(e){
+    // 送り先を選ばずに閉じた場合もここに来る。運ばれていないので、送れたことにしない
+    if(e && e.name === 'AbortError') return;
+  }
+  if(!viaShare) download(name, json, 'application/json');
+  alert(`予定${state.events.length}件を送りました。\n\n`
+      + '数秘電卓の手帳を開いて、🔧 から「推しごとカレンダーの予定を受け取る」を押し、\n'
+      + 'いま送ったものを選んでください。');
+}
+document.getElementById('set-send').onclick = sendToNumerology;
 
 /* 設定画面に出す、控えの状況。日付だけだと何日前か分からないので日数も添える */
 function backupLabel(){
