@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>推しごとカレンダー QR</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @page { size: A4; margin: 18mm; }
+  :root { --ink: #1a1a1a; --sub: #666; --line: #e3e3e3; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px;
+    font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, system-ui, sans-serif;
+    color: var(--ink); background: #fff;
+    display: flex; justify-content: center;
+  }
+  .card { width: 100%; max-width: 520px; text-align: center; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: .04em; }
+  .lead { font-size: 14px; color: var(--sub); margin: 0 0 24px; line-height: 1.7; }
+  .qr { width: 260px; height: 260px; margin: 0 auto; display: block; }
+  .url {
+    margin: 16px 0 28px; font-size: 13px; word-break: break-all;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--sub);
+  }
+  .how { text-align: left; border-top: 1px solid var(--line); padding-top: 18px; }
+  .how h2 { font-size: 14px; margin: 0 0 10px; letter-spacing: .06em; }
+  .how ol { margin: 0; padding-left: 1.3em; font-size: 13px; line-height: 2; }
+  .note { margin-top: 18px; font-size: 12px; color: var(--sub); line-height: 1.9; }
+  @media print { body { padding: 0; } }
+</style>
+<div class="card">
+  <h1>推しごとカレンダー</h1>
+  <p class="lead">自分の予定と推しの予定を、ひとつのカレンダーに。<br>スマホのカメラでQRを読み取ってください。</p>
+  <img class="qr" src="qr.png" alt="推しごとカレンダーのQRコード">
+  <p class="url">https://takashi33.github.io/oshigoto-calendar/</p>
+  <div class="how">
+    <h2>ホーム画面に追加すると、アプリのように使えます</h2>
+    <ol>
+      <li><b>iPhone（Safari）</b>… 共有ボタン（□に↑）→「ホーム画面に追加」</li>
+      <li><b>Android（Chrome）</b>… 右上の「⋮」→「ホーム画面に追加」</li>
+    </ol>
+    <p class="note">
+      追加すると、圏外でも開けます。<br>
+      入れた予定は、あなたのスマホの中だけに保存されます。ログインは不要です。
+    </p>
+  </div>
+</div>
