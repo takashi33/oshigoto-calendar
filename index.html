@@ -863,7 +863,7 @@ textarea{min-height:104px;resize:vertical}
    ・外部サイトからの自動取得は行わない（理由は knowledge/external-data-fetch.md）
    ========================================================= */
 
-const APP_VERSION = '4.8.0';
+const APP_VERSION = '4.9.0';
 const STORE_KEY = 'oshi-cal-v1';
 const PALETTE = ['#ff7aa8','#7ec8e3','#ffc25c','#9ad6a3','#c39aeb','#ff9f7a','#6fd0c4','#e88fb8'];
 const TYPES = [
@@ -2086,6 +2086,26 @@ function findDate(line){
   return null;
 }
 
+/* 「12月5日～12月20日」のような期間の、終わりの日を取り出す。無ければ null。
+   始まりの日付（f）のすぐ後ろに、曜日・時刻をはさんで「～」があり、その先に日付が来る形だけを見る。
+   「12/5～20日」のように月を省いた終わりの日は、始まりと同じ月とみなす。
+   時刻の範囲（「18:00～20:00」）は、終わりに「月」「/」「日」が無いので拾わない。 */
+function findRangeEnd(line, f){
+  const at = line.indexOf(f.matched);
+  if(at < 0) return null;
+  const rest = line.slice(at + f.matched.length);
+  const head = rest.match(/^\s*(?:[（(][日月火水木金土・祝休]{1,3}[)）])?\s*(?:\d{1,2}\s*[:時]\s*\d{0,2}分?)?\s*[〜～~\-–—]\s*/);
+  if(!head) return null;
+  const tail = rest.slice(head[0].length);
+  let m = tail.match(/^(20\d{2})\s*[年\-\/\.]\s*(\d{1,2})\s*[月\-\/\.]\s*(\d{1,2})\s*日?/);
+  if(m) return {y:+m[1], mo:+m[2], d:+m[3], matched:head[0] + m[0], hasYear:true};
+  m = tail.match(/^(\d{1,2})\s*[月\/\.]\s*(\d{1,2})\s*日?/);
+  if(m) return {y:null, mo:+m[1], d:+m[2], matched:head[0] + m[0], hasYear:false};
+  m = tail.match(/^(\d{1,2})\s*日/);
+  if(m) return {y:null, mo:f.mo, d:+m[1], matched:head[0] + m[0], hasYear:false};
+  return null;
+}
+
 /* 1行から時刻を取り出す。「17:30開場 18:00開演」は開演のほうを採る */
 function findTime(line){
   const m = line.match(/開演\D{0,3}(\d{1,2})\s*[:時]\s*(\d{2})?/)
@@ -2118,11 +2138,13 @@ function trimDecoration(s){
    告知文は「日付 → 会場・演目」の順が多いので後ろを先に見る。
    別の日付を持つ行に当たったら、そこは別の予定なので借りない。 */
 function borrowTitle(lines, idx){
+  let beforeRaw = '';
   const pick = step => {
     for(let k = idx + step; k >= 0 && k < lines.length && Math.abs(k - idx) <= 3; k += step){
       const s = trimDecoration(lines[k].trim());
       if(s.length < 2 || isDecoration(s)) continue;   // 「╰━━━╯」のような飾りの行は借りない
       if(findDate(s)) return '';                      // 別の予定の行。そこから先は借りない
+      if(step < 0) beforeRaw = lines[k].trim();
       return s;
     }
     return '';
@@ -2130,6 +2152,10 @@ function borrowTitle(lines, idx){
   const after = pick(1), before = pick(-1);
   if(!after)  return before;
   if(!before) return after;
+
+  /* すぐ上が「◆一次受付」「■東京公演」のような見出しなら、それがこの日付の題名。
+     下の行を先に見ると、次の見出し（「◆二次受付」）を借りてしまう。実際に起きた。 */
+  if(/^[◆◇■□●○▼▽▶►★☆【『「\[#＃]/.test(beforeRaw)) return before;
 
   /* 既定は後ろ（「日付 → 会場・演目」の告知文が多いため）。
      ただしSNSの投稿は「演目名 → 日付 → 補足」の順が普通で、後ろを採ると
@@ -2141,13 +2167,41 @@ function borrowTitle(lines, idx){
   return after;
 }
 
+/* 1行に日付（期間）がいくつも並ぶとき、1つずつに切り分ける。
+   「一次受付 12/5～12/12、二次受付 12/20～12/27」→「一次受付 12/5～12/12」「、二次受付 12/20～12/27」
+   行が日付で始まる書き方（「12/5～12/12 一次、12/20～12/27 二次」）は、日付の後ろの言葉を組にする。
+   期間の終わりの日は、始まりの日と同じ組に入れる（別の予定にしない）。 */
+function splitByDates(line){
+  const spots = [];
+  let pos = 0;
+  while(pos < line.length){
+    const sub = line.slice(pos);
+    const f = findDate(sub);
+    if(!f) break;
+    let start = pos + sub.indexOf(f.matched);
+    if(!/\d/.test(f.matched[0])) start++;              // 「前の1文字」まで含んで拾っている分を戻す
+    let end = pos + sub.indexOf(f.matched) + f.matched.length;
+    const r = findRangeEnd(sub, f);
+    if(r) end += r.matched.length;
+    spots.push({start, end});
+    pos = end;
+  }
+  if(spots.length < 2) return [line];
+  const dateFirst = trimDecoration(line.slice(0, spots[0].start)).length === 0;
+  return spots.map((s, k) => {
+    const next = spots[k + 1];
+    if(dateFirst) return line.slice(s.start, next ? next.start : line.length);
+    return line.slice(k ? spots[k - 1].end : 0, next ? s.end : line.length);
+  });
+}
+
 /* 文章から日付らしい箇所を拾う */
 function parseText(text){
   const out = [];
   const lines = text.split(/\r?\n/);
 
-  lines.forEach((line, idx) => {
-    const raw = line.trim();
+  lines.forEach((line, idx) => splitByDates(line).forEach(part => {
+    const raw = part.trim();
     if(!raw) return;
 
     const f = findDate(raw);
@@ -2161,9 +2215,20 @@ function parseText(text){
       date = new Date(f.y+1, f.mo-1, f.d);
     }
 
+    // 「～12月20日」のような終わりの日があれば、期間中の毎日に出す（毎日くり返し＋いつまで）
+    let until = '';
+    const r = findRangeEnd(raw, f);
+    if(r && r.mo >= 1 && r.mo <= 12 && r.d >= 1 && r.d <= 31){
+      let end = new Date(r.y || date.getFullYear(), r.mo-1, r.d);
+      // 年を書かずに年をまたぐ期間（12/25～1/5）は、終わりを翌年にする
+      if(!r.y && end < date && r.mo < date.getMonth()+1) end = new Date(date.getFullYear()+1, r.mo-1, r.d);
+      if(end.getMonth() === r.mo-1 && end > date) until = ymd(end);
+    }
+
     // 行から日付・時刻・曜日カッコを取り除いた残りをタイトルにする
     let title = raw
       .replace(f.matched, ' ')
+      .replace(until ? r.matched : '', ' ')
       .replace(/[（(][日月火水木金土][)）]/g, ' ')
       .replace(/\d{1,2}\s*[:時]\s*\d{0,2}分?/g, ' ')
       .replace(/[〜～\-–—]/g, ' ')
@@ -2176,14 +2241,14 @@ function parseText(text){
 
     // 種類は、確定したタイトルも含めて推測する
     // （日付だけの行は近くの行からタイトルを借りているので、raw だけでは判断できない）
-    out.push({date:ymd(date), time:findTime(raw), title:title.slice(0,60),
+    out.push({date:ymd(date), until, time:findTime(raw), title:title.slice(0,60),
               type:guessType(title + ' ' + raw), on:true});
-  });
+  }));
 
   // 同じ日・同じタイトルの重複を落とす
   const seen = new Set();
   return out.filter(c => {
-    const k = c.date + '|' + c.title;
+    const k = c.date + '|' + c.until + '|' + c.title;
     if(seen.has(k)) return false;
     seen.add(k); return true;
   });
@@ -2233,7 +2298,10 @@ function drawCandidates(){
     const d = fromYmd(c.date);
     const dt = document.createElement('div');
     dt.className = 'c-date';
+    const u = c.until ? fromYmd(c.until) : null;
     dt.textContent = `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日（${DOW[d.getDay()]}）`
+      + (u ? `〜${u.getFullYear() !== d.getFullYear() ? u.getFullYear() + '年' : ''}`
+           + `${u.getMonth()+1}月${u.getDate()}日（${DOW[u.getDay()]}）の毎日` : '')
       + `${c.time ? ' ' + c.time : ''}　${typeOf(c.type).icon}${typeOf(c.type).label}`;
     const inp = document.createElement('input');
     inp.type = 'text'; inp.value = c.title;
@@ -2254,7 +2322,8 @@ function drawCandidates(){
     if(!picked.length){ alert('追加するものが選ばれていません。'); return; }
     picked.forEach(c => state.events.push({
       id:uid(), date:c.date, time:c.time, title:c.title.trim(),
-      type:c.type, memo:'', place:'', cost:0, ownerId:psOwner, repeat:'', until:'', skips:[]
+      type:c.type, memo:'', place:'', cost:0, ownerId:psOwner,
+      repeat:c.until ? 'daily' : '', until:c.until || '', skips:[]
     }));
     state.hidden = state.hidden.filter(x => x !== psOwner);
     const first = picked.map(c => c.date).sort()[0];
